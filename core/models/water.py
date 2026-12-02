@@ -114,14 +114,21 @@ def radar_probability(x: np.ndarray, fold: str = "ALL") -> np.ndarray:
     return np.where(present, p, np.nan)
 
 
-def radar_water_fraction(before: np.ndarray, after: np.ndarray, fold: str = "ALL"):
-    """Water fractions of the two periods from radar stacks (n, 2, H, W): per scene a probability, per
-    period the per-pixel median over the scenes, water where > 0.5. Returns (fb, fa, usable fraction)."""
+def radar_water_maps(before: np.ndarray, after: np.ndarray, fold: str = "ALL"):
+    """Per-pixel water probability of the two periods from radar stacks (n, 2, H, W): per scene a
+    probability, per period the per-pixel median over the scenes (NaN where never seen)."""
     import warnings
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         pb = np.nanmedian(np.stack([radar_probability(s, fold) for s in before]), axis=0)
         pa = np.nanmedian(np.stack([radar_probability(s, fold) for s in after]), axis=0)
+    return pb, pa
+
+
+def radar_water_fraction(before: np.ndarray, after: np.ndarray, fold: str = "ALL"):
+    """Water fractions of the two periods from radar stacks (n, 2, H, W): water where the period's
+    probability (radar_water_maps) is > 0.5. Returns (fb, fa, usable fraction)."""
+    pb, pa = radar_water_maps(before, after, fold)
     usable = np.isfinite(pb) & np.isfinite(pa)
     if not usable.any():
         return None, None, 0.0

@@ -179,12 +179,13 @@ def period(a: str, b: str, lat: float = 1.0) -> str:
 
 
 def curated_v2_questions() -> list[dict]:
-    from eval.curated_v2 import CANDIDATES, CANNOT_TELL, REJECTED
+    from eval.curated_v2 import CANDIDATES, CANNOT_TELL, REJECTED, RELABELLED
 
     out = []
     for c in CANDIDATES:
         if c["id"] in REJECTED:
             continue
+        c = {**c, **RELABELLED.get(c["id"], {})}
         where = f"the {c['size_km']:g} km x {c['size_km']:g} km area centred on {fmt_ll(c['lat'], c['lon'])} ({c['place']})"
         b, a = period(*c["before"], lat=c["lat"]), period(*c["after"], lat=c["lat"])
         if c["category"] == "vegetation_loss":

@@ -81,7 +81,9 @@ With the new cloud mask, the whole benchmark (150 questions) went from 0.853 to 
 0.887 (+0.027 [+0.006, +0.059]; all 13 wildfire questions right, against 9), and stayed there when U-TAE
 replaced the U-Net. Removing the water from the construction map cost one answer (0.880): a dam's
 reservoir that filled, asked as "did anything change?", now counts as no change, because new water is no
-longer counted as construction. The choice of fire images left the benchmark unchanged, because its
+longer counted as construction. A second review found a building site (an arena, built 2020-2024) inside
+one "stable" place, Munich's Olympiapark; relabelled by a rule fixed beforehand, the benchmark reads
+133 of 150 (0.887). The choice of fire images left the benchmark unchanged, because its
 questions carry their own periods. For each adoption the condition was that the benchmark did not get
 worse. The last step, from a map to yes or no, kept its hand-set thresholds: thresholds fitted
 on the benchmark (leaving one of its 83 groups out) and a logistic regression did not beat them. Asked "was there new construction?" about 78 flooded areas, the change detector answers
@@ -207,6 +209,16 @@ flowchart LR
     questions went from 8 of 13 to 13 of 13. (The 2026 fires had already served one earlier test, of
     the burn network; see the Limits in METHODS.)
 
+15. **A plausible fix can rest on a wrong premise.** A harder flood exam (378 questions, with 46 places
+    where water changes without a flood) tested a rule that ignores water known from the JRC
+    maps of 1984-2020. It was not adopted: on the final part it lost two floods and removed no false "yes". Permanent
+    water had never fooled the old rule (0 of 33), because it subtracts the water before from the water
+    after. The false floods came from rice fields that farmers flood (10 of 14) and from snow (5 of 12).
+
+16. **Forest cut down without fire is the weakest answer.** On 80 questions in four regions, labelled by
+    Hansen Global Forest Change, the burn network found 7 of 39 losses and the change rule 9 of 39. The
+    burn network sees nothing at most clear-cuts; the change rule sees them, but below its threshold.
+
 Full protocols, per-event tables and limits: **[docs/METHODS.md](docs/METHODS.md)**.
 
 ## Status and roadmap
@@ -221,7 +233,9 @@ Full protocols, per-event tables and limits: **[docs/METHODS.md](docs/METHODS.md
 | flood areas still called construction (21 of 78): combine with the water map, or train with flood examples | done: water removed, 21 → 6 |
 | more training labels: SpaceNet 7 (urban change), MMFlood (radar water) | done: both made the networks more cautious; not adopted |
 | burn scars: U-Net replaces the change rule (ImpactMesh-Fire, re-read as Earth Search median images) | done |
-| vegetation loss that is not fire (clear-cutting, drought): no training labels yet | open |
+| vegetation loss that is not fire: measured with Hansen labels (80 questions) | measured: 7-9 of 39 found; a tested threshold or a network trained on Hansen labels is open |
+| floods: ignore water known from the JRC map (exam v3, with 46 hard no-flood places) | done: not adopted; false floods come from rice fields and snow |
+| floods: a snow test and a farm-water test | open |
 | yes/no thresholds: fitted thresholds and a logistic regression against the hand-set ones | done: hand-set kept |
 | a model that reads every clear date (U-TAE), tested for burnt land | done: best map (0.815 vs 0.772), not yet significant, U-Net kept |
 | a second, newer set of fires (CEMS 2026); radar and elevation for burnt land; TerraMind-base-Fire | done: U-TAE replaces the U-Net; radar not used |
@@ -240,8 +254,10 @@ mcp_server/      MCP servers: measure_change, and the four step functions
 agents/          the chat agent (Claude Agent SDK), LangGraph workflow, model back ends
 experiments/     b1_* optical water, b2_* radar water, b3_* clouds, b4_* construction, b5_* burnt land,
                  b6_* yes/no thresholds, b7_* every clear date, b8_* fires of 2026 and radar,
-                 b9_* flooded land, SpaceNet 7, MMFlood: data copies, training, reports, exports
-eval/            the benchmarks (44 and 150 questions), reference pipeline, metrics
+                 b9_* flooded land, SpaceNet 7, MMFlood: data copies, training, reports, exports;
+                 b10_* fire images, b11_* the second review's checks, b12 flood exam v3 and forest loss
+eval/            the benchmarks (44 and 150 questions; exam v3: 378 flood and 80 forest-loss questions),
+                 reference pipeline, metrics
 examples/        chat.py: a conversation with the agent
 tests/           unit and integration tests
 docs/            METHODS.md, figures
@@ -281,12 +297,14 @@ To talk to the agent you need a Claude Code login and a local Qwen3 server for t
 | Sentinel-1 RTC | Copernicus, via [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/dataset/sentinel-1-rtc) | free and open Copernicus data; provider terms apply |
 | Sen1Floods11 | Bonafilia et al. 2020, `gs://sen1floods11` | CC BY 4.0 |
 | OSCD | Daudt et al. 2018, [the authors' site](https://rcdaudt.github.io/oscd/) | labels CC BY-NC-SA: not redistributed here, nor networks trained on them |
+| Hansen Global Forest Change 2024 v1.12 (Hansen et al. 2013) | forest-loss labels; [Global Forest Watch / University of Maryland](https://storage.googleapis.com/earthenginepartners-hansen/GFC-2024-v1.12/download.html) | CC BY 4.0 |
+| GDACS, Copernicus EMS rapid mapping | flood lists used to check the dates of the hard no-flood places | public lists; nothing redistributed |
 | ImpactMesh-Fire | IBM, DLR, ESA Φ-lab, Hugging Face `ibm-esa-geospatial/ImpactMesh-Fire` (version 1); labels from Copernicus Emergency Management Service maps | CC BY 4.0 |
 | Copernicus EMS rapid mapping (burnt-area maps of 2026, the new test set) | © European Union, Copernicus Emergency Management Service, [rapidmapping.emergency.copernicus.eu](https://rapidmapping.emergency.copernicus.eu); downloaded by `core/data/cems.py` | free use with this attribution; maps not redistributed here |
 | Copernicus DEM GLO-30 | © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; via [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/dataset/cop-dem-glo-30) | free use with this attribution |
 | SpaceNet 7 (Van Etten et al. 2021) | building outlines, 60 areas; [AWS open data](https://registry.opendata.aws/spacenet/) | CC BY-SA 4.0 (not redistributed) |
 | MMFlood (Montello et al. 2022) | flood masks of 95 events; [Zenodo 6534637](https://zenodo.org/records/6534637) | CC BY 4.0 (not redistributed) |
-| JRC Global Surface Water (Pekel et al. 2016) | permanent water for MMFlood's labels; via [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/dataset/jrc-gsw) | free use with attribution |
+| JRC Global Surface Water (Pekel et al. 2016) | permanent water for MMFlood's labels and the flood exam v3; via [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/dataset/jrc-gsw) | free use with attribution |
 | CloudSEN12+ | Aybar et al. 2022, 2024, Hugging Face `tacofoundation/cloudsen12` | CC0 |
 | OmniCloudMask | Wright et al. 2025, `pip install omnicloudmask` (version 1.8.1, model version 4) | MIT |
 | Prithvi-EO-2.0 | NASA / IBM, Hugging Face `ibm-nasa-geospatial` | Apache-2.0 |

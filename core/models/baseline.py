@@ -256,5 +256,6 @@ def detect_change_timeseries(
         "_score": score,  # maps: leading underscore = not for the LLM / JSON
         "_changed": changed,
         "_new_water": np.asarray(wma & ~wmb & usable),
+        "_water_before": np.asarray(wmb), "_water_after": np.asarray(wma), "_usable": np.asarray(usable),  # B12
         "_composites": comp,
     }

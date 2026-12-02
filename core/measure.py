@@ -68,7 +68,7 @@ CHANGE_DETECTOR = "terramind+water"
 VEGETATION_DETECTOR = "burn-utae"
 
 # If at least this share of the measured pixels was seen cloud-free only once after the event, the answer
-# carries a caution (Claude's choice, 24 November 2026; a reporting rule, it does not change any answer).
+# carries a caution (24 November 2026; a reporting rule, it does not change any answer).
 ONE_LOOK_CAUTION = 0.5
 
 # Milestone B10 (docs/METHODS.md section 13): which images a fire question asked about a day (or a month) uses.
@@ -80,6 +80,21 @@ ONE_LOOK_CAUTION = 0.5
 FIRE_SELECTION = "nearest8"
 FIRE_PERIODS = {"normal": ((-60, -3), (7, 60)), "wide": ((-120, -3), (7, 90))}   # days from D1 (before), D2 (after)
 NEAREST_N, NEAREST_MIN_CLEAR = 8, 0.10
+
+# Milestone B11, part C2 (27 November 2026). The burn network that
+# reads every date (B8) was trained with dates from 127 days before to 83 days after the start of the after
+# window (the "wide" windows: before day -120..-3 and after +7..+90 around the fire, counted from after day +7).
+# A question with periods outside that range (two years compared) gets the B5 U-Net instead, which reads two
+# median images and no dates. The 13 exam fires (spans 51-85 days, after periods 44-57 days) are not affected.
+SERIES_DAYS = (-127, 83)
+
+
+def _outside_series_training(x, change: str) -> bool:
+    from core.models.change import SERIES
+    if change not in SERIES or not (x.before_start and x.after_start and x.after_end):
+        return False
+    return ((x.before_start - x.after_start).days < SERIES_DAYS[0]
+            or (x.after_end - x.after_start).days > SERIES_DAYS[1])
 
 Kind = Literal["flood", "construction", "vegetation_loss"]
 KIND_WORDS = {"flood": "flood", "construction": "new construction", "vegetation_loss": "burnt or cleared vegetation"}
@@ -169,7 +184,11 @@ def radar_answer(out: dict, steps: list[str], bbox: list[float], periods, fold: 
     from core.data.radar import load_radar
     from core.models.water import radar_water_fraction
     (b0, b1), (a0, a1) = periods
-    rb, ra = load_radar(bbox, b0, b1), load_radar(bbox, a0, a1)
+    try:
+        rb, ra = load_radar(bbox, b0, b1), load_radar(bbox, a0, a1)
+    except ValueError as e:     # e.g. a scene a day or two old whose description lacks a band (live page, 25 Nov)
+        steps.append(f"radar: the images could not be read ({str(e)[:80]}) -> cannot tell")
+        return
     out.update(n_radar_days_before=len(rb.days), n_radar_days_after=len(ra.days))
     steps.append(f"radar: before {b0}..{b1}: {len(rb.days)} days; after {a0}..{a1}: {len(ra.days)} days")
     if rb.x is None or ra.x is None:
@@ -303,6 +322,12 @@ def measure_change(water: str | None = None, radar: str | None = "ALL", cloud: s
     selection = selection or FIRE_SELECTION
     if x.kind == "vegetation_loss" and may_widen and selection != "fixed":
         return _fire_measure(x, out, steps, area, bands, cloud, change, selection)
+    if x.kind == "vegetation_loss" and not may_widen and _outside_series_training(x, change):
+        steps.append(f"periods far apart: the burn network that reads each date ({CHANGE_NAMES.get(change, change)}) "
+                     f"was trained on dates from {SERIES_DAYS[0]} to +{SERIES_DAYS[1]} days around the after period's "
+                     f"start, so the burn U-Net, which reads the two median images and no dates, is used (B11 part C2)")
+        change = "burn-unet"
+        out["change_detector"] = CHANGE_NAMES.get(change, change)
     if x.event_end is not None and x.event_end != x.event_date:
         x = x.model_copy(update={"event_date": x.event_date + (x.event_end - x.event_date) / 2})   # the middle day
     first_periods = None

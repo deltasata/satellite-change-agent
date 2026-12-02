@@ -16,13 +16,14 @@ Every learned component in this system had to beat the rule it replaces, under a
 - [11. A second test: fires of 2026, and radar](#11-a-second-test-fires-of-2026-and-radar)
 - [12. An independent review, and three ideas tested](#12-an-independent-review-and-three-ideas-tested)
 - [13. Which images a fire question uses](#13-which-images-a-fire-question-uses)
-- [14. Comparison with published Sen1Floods11 results](#14-comparison-with-published-sen1floods11-results)
-- [15. The agent benchmark](#15-the-agent-benchmark)
-- [16. Limits](#16-limits)
+- [14. A second review: three fixes, a harder flood exam, and forest loss](#14-a-second-review-three-fixes-a-harder-flood-exam-and-forest-loss)
+- [15. Comparison with published Sen1Floods11 results](#15-comparison-with-published-sen1floods11-results)
+- [16. The agent benchmark](#16-the-agent-benchmark)
+- [17. Limits](#17-limits)
 
 ## 1. Principle: a model replaces a rule only if it wins
 
-1. **Test data fixed in advance.** No training, setting or threshold is chosen on them. Each test set decides one question; the one set used for a second question (the 2026 fires, sections 11 and 13) is named in the Limits (section 16).
+1. **Test data fixed in advance.** No training, setting or threshold is chosen on them. Each test set decides one question; the one set used for a second question (the 2026 fires, sections 11 and 13) is named in the Limits (section 17).
 2. **One main number per step, chosen in advance.** For pixel maps: the IoU (intersection over union)
    of the class that matters, pooled over all test pixels: IoU = ΣTP / (ΣTP + ΣFP + ΣFN). For the answer
    path: accuracy of the final yes / no / cannot-tell answer.
@@ -44,6 +45,9 @@ Every learned component in this system had to beat the rule it replaces, under a
 | Sen1Floods11 (Bonafilia et al. 2020) | 446 hand-labelled 512 × 512 tiles from 11 flood events, with Sentinel-1 and Sentinel-2 | public bucket `gs://sen1floods11` |
 | OSCD (Daudt et al. 2018), original files | 24 cities, two dates each (2015-2018), hand-drawn maps of urban change; the band files keep their map position | authors' site (link in the code), labels CC BY-NC-SA, not redistributed here |
 | CloudSEN12+ (Aybar et al. 2022, 2024) | about 10 000 Sentinel-2 images (509 × 509 pixels) with expert labels: clear, thick cloud, thin cloud, cloud shadow | Hugging Face `tacofoundation/cloudsen12`, CC0 |
+| JRC Global Surface Water (Pekel et al. 2016) | how often each 30 m pixel was water, 1984-2020: permanent water in the flood labels, and known water in section 14 | Microsoft Planetary Computer `jrc-gsw` |
+| Hansen Global Forest Change 2024, v1.12 (Hansen et al. 2013) | tree cover in 2000 and the year of loss of each 30 m pixel: the forest-loss labels of section 14 | Google Cloud Storage, CC BY 4.0 |
+| GDACS and Copernicus EMS rapid mapping | lists of floods (place and dates), to keep known floods away from the hard no-flood places of section 14 | their public web lists; nothing redistributed |
 | ImpactMesh-Fire (IBM, DLR, ESA Φ-lab; version 1) | 229 fires (2016-2026), 16 512 patches of 256 × 256 pixels at 10 m, burnt-area labels from Copernicus Emergency Management Service maps; each label carries the fire's date; 42 fires held out by the data set | Hugging Face `ibm-esa-geospatial/ImpactMesh-Fire`, CC BY 4.0 |
 
 **The domain-shift trap, and how it is avoided.** Sen1Floods11's own images are Level-1C optical (top of
@@ -598,7 +602,131 @@ The main number is the share answered correctly; "cannot tell" counts as not cor
 Floods are unchanged, because water drains within days. Construction is unchanged, because those questions
 compare two given seasons.
 
-## 14. Comparison with published Sen1Floods11 results
+## 14. A second review: three fixes, a harder flood exam, and forest loss
+
+A second independent reviewer read the whole project on 27 November 2026. Its quick items were fixed first;
+its two main items (a harder flood exam, and forest loss with real labels) followed. Every step had a
+protocol written before its first score.
+
+**Three fixes** (`experiments/b11_checks.py`).
+- **A wrong label.** The benchmark's "stable" place at the Munich Olympiapark contains a building site:
+  the SAP Garden arena, built from January 2020 to September 2024 between the question's two periods. The
+  rule, fixed before the network's map was looked at: relabel if the arena's point lies inside the square
+  and public records put building work between the periods. Both hold, so the question is now
+  "construction, yes" (`RELABELLED` in `eval/curated_v2.py`). Benchmark: **133 of 150 (0.887)**; 132 of
+  150 (0.880) with the old label.
+- **Forest loss between two years.** The burn network that reads every date (U-TAE, section 10) was
+  trained on dates from 127 days before to 83 days after the after period's start. A question comparing
+  two summers lies far outside that, so it now gets the U-Net of section 8, which reads two median images
+  and no dates. The 13 benchmark fires are inside the range and keep their answers.
+- **Radar images that cannot be read** (a scene a day or two old whose description still lacks a band)
+  now give "cannot tell" instead of an error.
+- Also checked: the benchmark's 58 non-flood questions at the live page's 5 km square instead of their own
+  2-3 km. Only Munich changes ("no" at 5 km: the 0.42 km² arena site is 1.6 % of 25 km², below the 3 %
+  threshold).
+
+### A harder flood exam (exam v3)
+
+`eval/b12_exam.py`, `eval/b12_hard_places.py` -> `eval/benchmark_b12.jsonl`, 378 flood questions, all
+at 5 km. The review's point: the old exam had few places where water changes *without* a flood, so a rule
+could look good by never meeting one.
+- **A1, labelled chips:** Sen1Floods11's hand labels, flooded share = water outside JRC permanent water.
+  "Yes" if at least 0.05, "no" if at most 0.005; in between is "grey", reported but not scored.
+- **A2, hard places:** 46 places, written down before any was measured, of four kinds: T1 permanent
+  water (harbours, large rivers through cities, lake shores, canal cities); T2 tidal flats; T3 rice fields
+  in the month farmers flood them; T4 towns in the month the lasting snow usually arrives. Two days each.
+  A day was moved one year later if a flood listed by GDACS or the Copernicus Emergency Management Service
+  lay within 300 km and 45 days, at most twice; three places (Genoa, Venice, Vercelli) were dropped by this
+  rule.
+- **A3, three parts, by group** (one flood event, or one place, is one group; the first 8 hexadecimal
+  digits of the group name's SHA-1, modulo 5): tuning (0-1), final (2-3), sealed (4). The sealed part
+  (Paraguay, USA and 7 hard places) has not been measured, and is kept for a later test.
+
+| part | flood events | chips yes / no / grey | hard places (questions) |
+|---|---|---|---|
+| tuning | Bolivia, Mekong, Nigeria, Spain | 28 / 13 / 32 | 21 (42) |
+| final | Ghana, Pakistan, Somalia, Sri Lanka | 22 / 35 / 35 | 15 (30) |
+| sealed | Paraguay, USA | 31 / 35 / 61 | 7 (14) |
+
+### A flood rule that ignores water that was always there (not adopted)
+
+**Idea.** Today's rule says "flood" when the water share of the square rises by at least 0.05. The
+reviewer expected permanent water to cause false "yes". The candidate counts new water pixel by pixel,
+outside "known water": pixels whose JRC occurrence (the share of 1984-2020 observations that saw water) is
+at least `o`, widened by `w`. New-water pixels that touch form patches; patches smaller than `p` are
+dropped; "yes" if the rest add up to at least `A` km². With `o` ∈ {off, 75, 50, 25, 10 %}, `w` ∈ {0, 30,
+60 m}, `p` ∈ {0, 0.01, 0.05 km²}, `A` ∈ {0.1, 0.25, 0.5, 1, 1.5 km²}: 225 rules
+(`experiments/b12.py`).
+
+**Choice on the tuning part.** Score = floods found minus false "yes" (all "no" questions).
+
+| tuning part | floods found (of 28) | false "yes" (of 52) | false "yes", hard places (of 39) | score |
+|---|---|---|---|---|
+| today's rule | 0.929 | 0.231 | 0.308 | +0.698 |
+| best rule: `o` = 10 %, `w` = 0, `p` = 0, `A` = 1.5 km² | 0.893 | 0.192 | 0.256 | +0.701 |
+
+The best rule wins by one question's worth, and most of the 225 score +0.698 or +0.681.
+
+**Test on the final part, once.** Adoption needed (1) fewer false "yes" on the hard places, with the
+whole 95 % interval (groups resampled) below zero; (2) floods found lower by at most 0.05; (3) at most one
+right answer lost on the old benchmark's flood questions.
+
+| final part | floods found (of 22) | false "yes" (of 65) | false "yes", hard places (of 30) |
+|---|---|---|---|
+| today's rule | 0.545 | 0.062 | 0.133 |
+| candidate | 0.455 | 0.062 | 0.133 |
+
+(1) fails (difference 0, interval [0, 0]); (2) fails (two floods lost); (3) holds (89 → 90 of 97).
+**Today's rule stays.**
+
+**Why: permanent water was never the problem.** Today's rule subtracts the water before from the water
+after, so water present in both cancels: 0 false "yes" on 33 answered permanent-water questions. The false
+"yes" at hard places, over both parts, came from:
+
+| kind of hard place | false "yes" (answered) |
+|---|---|
+| T1 permanent water | 0 of 33 |
+| T2 tidal flats | 1 of 10 |
+| T3 rice fields flooded by farmers | 10 of 14 |
+| T4 first snow | 5 of 12 |
+
+Rice fields are under water for a few weeks a year, below every JRC level tried; snow is read as water
+(one square in Sapporo was 99 % "water" under snow). A map of past water cannot remove either. A snow test
+(snow is bright in green light and dark in short-wave infrared) and a test for farm water are the next
+candidates.
+
+### Forest loss between two years, with labels
+
+The burn network learned burn scars; both reviewers asked whether it sees forest cut down without fire.
+**Labels:** Hansen Global Forest Change 2024 (v1.12), the year of loss of every 30 m pixel. **Questions**
+(`eval/benchmark_b12_forest.jsonl`, 80): random points (seed 12) in four 10° tiles, kept where at least
+half of the 5 km square had at least 50 % tree cover in 2000; June-August of a year against June-August
+two years later. "Yes": loss in the year between covers at least 3 % of the square; "no": loss in all
+three years at most 0.3 %. 10 "yes" and 10 "no" per tile. Measured with today's route (the U-Net, by the
+fix above) and with the change rule. A measurement only: nothing was to be adopted.
+
+| region (Hansen tile) | burn U-Net: found / false "yes" | change rule: found / false "yes" |
+|---|---|---|
+| Borneo (00N_110E) | 0 of 9 / 1 of 8 | 1 of 9 / 0 of 8 |
+| Rondônia and Acre, Brazil (10S_070W) | 2 of 10 / 0 of 10 | 1 of 10 / 0 of 10 |
+| British Columbia and Washington (50N_130W) | 5 of 10 / 2 of 10 | 5 of 10 / 0 of 10 |
+| southern Sweden and the Baltic (60N_010E) | 0 of 10 / 0 of 10 | 2 of 10 / 0 of 10 |
+| all | 7 of 39 / 3 of 38 | 9 of 39 / 0 of 38 |
+
+(Three Borneo questions were "cannot tell": no mostly clear image.)
+
+**Both find less than a quarter of the recorded loss, for different reasons.**
+- The burn U-Net does not see clear-cuts: its burnt share is exactly 0 on 28 of the 39 "yes" squares,
+  including squares with 35 % and 14 % recorded loss. The chance that a random "yes" square gets a larger
+  share than a random "no" square is 0.55 (0.5 would be a coin).
+- The change rule does see them, but weakly: changed share 0.013 on the median "yes" square against 0.0001
+  on the median "no" square (the same chance: 0.89). Its threshold, 0.03, was set for construction, where
+  change is concentrated; felling spread through a forest stays below it.
+- No threshold was chosen on these 80 questions, since it would then be scored on the questions that chose
+  it. A forest-loss threshold tuned on these tiles and tested on new ones, or a network trained on Hansen
+  labels, is the next step.
+
+## 15. Comparison with published Sen1Floods11 results
 
 Here the setup is the published one: the data set's own images (radar: Earth Engine sigma naught;
 optical: Level-1C, 13 bands) and its official split (train 252, validation 89, test 90 tiles; Bolivia,
@@ -629,7 +757,7 @@ flood never seen, in the pipeline's own image formats), not from weak training. 
 optical gives the best water IoU of all (0.844). On Bolivia, the held-out country, the optical models
 keep their accuracy (0.79-0.81) while the radar models drop (0.49).
 
-## 15. The agent benchmark
+## 16. The agent benchmark
 
 `eval/benchmark.jsonl` (44 questions) and `eval/benchmark_v2.jsonl` (150): flood questions from
 Sen1Floods11 labels, construction and wildfire sites with verified dates, stable control sites, and
@@ -655,7 +783,7 @@ the first rules (water index, change rule, ESA's cloud classification). Since th
 sections 3-13. The model still checks the question, reads the place and time, and writes the reply. The
 earlier versions are kept for reproduction.
 
-## 16. Limits
+## 17. Limits
 
 - 10 flood events give wide intervals; the radar U-Net's gain is not significant (interval touches 0).
 - One seed per model in the optical comparison; three in the radar comparison.
@@ -674,7 +802,8 @@ earlier versions are kept for reproduction.
   network's gain is shown at pixel level, not in the benchmark.
 - The benchmark has no vegetation-loss question whose right answer is "no"; the false-alarm test uses
   2.56 km patches, smaller than the benchmark's 3-5 km areas. The burn network was trained only on fires:
-  vegetation loss from clear-cutting or drought is untested.
+  on 80 forest-loss questions with Hansen labels (section 14) it found 7 of 39 losses, the change rule 9.
+  Forest loss without fire is the system's weakest answer.
 - The benchmark's "cannot tell" questions were written for an optical-only system; radar now answers nine
   of them, and they count as wrong. Re-labelling them would be a change of the benchmark, not made here.
 - ImpactMesh-Fire is mostly European; 10 of the 13 benchmark fires are elsewhere (all answered right, but
@@ -687,3 +816,8 @@ earlier versions are kept for reproduction.
 - Both pixel-level fire test sets are mostly European (40 of 42 held-out fires, 42 of 44 new fires); only the
   benchmark's fires (10 of 13 outside Europe) test other regions. The new fires were mostly clear, so radar
   was not tested where optical images fail.
+- Floods: rice fields flooded by farmers (10 of 14) and first snow (5 of 12) are called floods (section 14).
+- The fraction rule misses a small site in a large square: the Munich arena (0.42 km²) is "no" at the live
+  page's 5 km square, "yes" at the benchmark's 2 km.
+- Exam v3's final part has now decided one question (the flood rule of section 14); its sealed part is
+  unused.

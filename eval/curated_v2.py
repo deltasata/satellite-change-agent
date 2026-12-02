@@ -146,3 +146,12 @@ CANNOT_TELL = [
 
 # Filled in after visual verification (id -> reason). Rejected sites never enter the benchmark.
 REJECTED: dict[str, str] = {}
+
+# Labels corrected later, each by a rule fixed before the network's change map was looked at (id -> new fields).
+RELABELLED: dict[str, dict] = {
+    # B11 part B (docs/METHODS.md section 14): the SAP Garden arena (48.16988 N,
+    # 11.54098 E) lies inside this square and was built from January 2020 (excavation) to September 2024.
+    "stable_munich_olympiapark": dict(category="construction", expected="yes",
+                                      source="was 'historic centre / old park; no known large construction'; relabelled in B11: the "
+                                             "SAP Garden arena was built inside the square from January 2020"),
+}

@@ -219,6 +219,15 @@ flowchart LR
     Hansen Global Forest Change, the burn network found 7 of 39 losses and the change rule 9 of 39. The
     burn network sees nothing at most clear-cuts; the change rule sees them, but below its threshold.
 
+17. **Physics fixed what a pixel test could not.** Fresh snow was called a flood, because it is bright in
+    green and dark in short-wave infrared, like water. ESA's own snow class missed much of it (it called
+    fresh snow "thin cirrus" or "cloud shadow"), and a colour test for snow also flagged muddy flood water
+    and lost real floods. Applying the colour test only where the air had been at or below 0 °C (daily
+    temperatures from the ERA5 reanalysis) kept the gain and lost nothing: on new questions, false floods at
+    25 snow towns fell from 26 to 11 of 50 (−0.300 [−0.440, −0.160]), with 48 of 77 real floods found before
+    and after. Most of the removed false floods became "cannot tell (snow)", so this is a gain in trust,
+    not in right answers.
+
 Full protocols, per-event tables and limits: **[docs/METHODS.md](docs/METHODS.md)**.
 
 ## Status and roadmap
@@ -235,7 +244,9 @@ Full protocols, per-event tables and limits: **[docs/METHODS.md](docs/METHODS.md
 | burn scars: U-Net replaces the change rule (ImpactMesh-Fire, re-read as Earth Search median images) | done |
 | vegetation loss that is not fire: measured with Hansen labels (80 questions) | measured: 7-9 of 39 found; a tested threshold or a network trained on Hansen labels is open |
 | floods: ignore water known from the JRC map (exam v3, with 46 hard no-flood places) | done: not adopted; false floods come from rice fields and snow |
-| floods: a snow test and a farm-water test | open |
+| floods: a snow test (ESA's snow class, or the Fmask colour test) | done: not adopted; ESA's class misses fresh snow, the colour test also flags muddy flood water |
+| floods: the snow test only where the air was at or below 0 °C (ERA5 temperatures) | done: adopted; false floods at new snow towns 26 → 11 of 50, no flood lost |
+| floods: rice fields flooded by farmers; radar for cold floods hidden by snow | open |
 | yes/no thresholds: fitted thresholds and a logistic regression against the hand-set ones | done: hand-set kept |
 | a model that reads every clear date (U-TAE), tested for burnt land | done: best map (0.815 vs 0.772), not yet significant, U-Net kept |
 | a second, newer set of fires (CEMS 2026); radar and elevation for burnt land; TerraMind-base-Fire | done: U-TAE replaces the U-Net; radar not used |
@@ -255,8 +266,10 @@ agents/          the chat agent (Claude Agent SDK), LangGraph workflow, model ba
 experiments/     b1_* optical water, b2_* radar water, b3_* clouds, b4_* construction, b5_* burnt land,
                  b6_* yes/no thresholds, b7_* every clear date, b8_* fires of 2026 and radar,
                  b9_* flooded land, SpaceNet 7, MMFlood: data copies, training, reports, exports;
-                 b10_* fire images, b11_* the second review's checks, b12 flood exam v3 and forest loss
-eval/            the benchmarks (44 and 150 questions; exam v3: 378 flood and 80 forest-loss questions),
+                 b10_* fire images, b11_* the second review's checks, b12 flood exam v3 and forest loss,
+                 b13 a snow test for floods, b14 the snow test only in cold air
+eval/            the benchmarks (44 and 150 questions; exam v3: 378 flood and 80 forest-loss questions;
+                 66 + 66 snow-town questions; 116 MMFlood flood squares),
                  reference pipeline, metrics
 examples/        chat.py: a conversation with the agent
 tests/           unit and integration tests
@@ -303,7 +316,8 @@ To talk to the agent you need a Claude Code login and a local Qwen3 server for t
 | Copernicus EMS rapid mapping (burnt-area maps of 2026, the new test set) | © European Union, Copernicus Emergency Management Service, [rapidmapping.emergency.copernicus.eu](https://rapidmapping.emergency.copernicus.eu); downloaded by `core/data/cems.py` | free use with this attribution; maps not redistributed here |
 | Copernicus DEM GLO-30 | © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; via [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/dataset/cop-dem-glo-30) | free use with this attribution |
 | SpaceNet 7 (Van Etten et al. 2021) | building outlines, 60 areas; [AWS open data](https://registry.opendata.aws/spacenet/) | CC BY-SA 4.0 (not redistributed) |
-| MMFlood (Montello et al. 2022) | flood masks of 95 events; [Zenodo 6534637](https://zenodo.org/records/6534637) | CC BY 4.0 (not redistributed) |
+| MMFlood (Montello et al. 2022) | flood masks of 95 events; [Zenodo 6534637](https://zenodo.org/records/6534637); also the flood squares of the snow check's test | CC BY 4.0 (masks not redistributed; `eval/benchmark_b14.jsonl` gives each square's centre, day and flooded share) |
+| Open-Meteo historical weather, from ERA5 (Hersbach et al. 2020, Copernicus Climate Change Service) | daily air temperature for the snow check; [open-meteo.com](https://open-meteo.com) | CC BY 4.0 (Open-Meteo); ERA5 under the Copernicus licence; temperatures not redistributed |
 | JRC Global Surface Water (Pekel et al. 2016) | permanent water for MMFlood's labels and the flood exam v3; via [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/dataset/jrc-gsw) | free use with attribution |
 | CloudSEN12+ | Aybar et al. 2022, 2024, Hugging Face `tacofoundation/cloudsen12` | CC0 |
 | OmniCloudMask | Wright et al. 2025, `pip install omnicloudmask` (version 1.8.1, model version 4) | MIT |

@@ -223,6 +223,8 @@ class ChangeOutput(BaseModel):
     n_dates_after: int
     fraction_one_look_after: float | None = Field(
         None, description="of the usable pixels, the share seen cloud-free only once in the after window")
+    fraction_pixels_usable_without_snow: float | None = Field(
+        None, description="with a snow test: the usable share had snow not been removed (milestone B13)")
 
 
 def _result_path(result_id: str) -> Path:
@@ -244,7 +246,8 @@ def _combined(before_id: str, after_id: str):
     return ds, win_b, win_a
 
 
-def detect_change(before_cube_id: str, after_cube_id: str, water: str = "ndwi", change: str = "rule") -> ChangeOutput:
+def detect_change(before_cube_id: str, after_cube_id: str, water: str = "ndwi", change: str = "rule",
+                  snow: str | None = None) -> ChangeOutput:
     """Compare a 'before' cube with an 'after' cube of the same area.
 
     Interpretation guide (measured on test cases):
@@ -266,11 +269,11 @@ def detect_change(before_cube_id: str, after_cube_id: str, water: str = "ndwi", 
     # NDWI > 0 keeps the old result ids; measure_change uses the U-Net of milestone B1 for floods.
     # change: which pixels changed (core/models/change.py, milestone B4); the default "rule" keeps the old ids.
     rid = _hash("result", before_cube_id, after_cube_id, *([] if water == "ndwi" else [water]),
-                *([] if change == "rule" else [f"change={change}"]))
+                *([] if change == "rule" else [f"change={change}"]), *([] if snow is None else [f"snow={snow}"]))
     if _result_path(rid).exists():
         return ChangeOutput.model_validate_json(_result_path(rid).read_text())
     ds, wb, wa = _combined(before_cube_id, after_cube_id)
-    r = detect_change_timeseries(ds, wb, wa, water=water, change=change)
+    r = detect_change_timeseries(ds, wb, wa, water=water, change=change, snow=snow)
     px_km2 = abs(float(ds.x[1] - ds.x[0]) * float(ds.y[1] - ds.y[0])) / 1e6
     out = ChangeOutput(
         result_id=rid, status=r["status"], reason=r.get("reason"),
@@ -278,6 +281,8 @@ def detect_change(before_cube_id: str, after_cube_id: str, water: str = "ndwi", 
         fraction_pixels_usable=round(r["fraction_pixels_usable"], 3),
         n_dates_before=r["n_dates_before"], n_dates_after=r["n_dates_after"],
         fraction_one_look_after=round(r["fraction_one_look_after"], 3) if "fraction_one_look_after" in r else None,
+        fraction_pixels_usable_without_snow=(round(r["fraction_pixels_usable_without_snow"], 3)
+                                             if r.get("fraction_pixels_usable_without_snow") is not None else None),
         **({} if r["status"] != "ok" else dict(
             changed_fraction=round(r["changed_fraction"], 4),
             changed_area_km2=round(float(r["_changed"].sum()) * px_km2, 3),
@@ -288,7 +293,8 @@ def detect_change(before_cube_id: str, after_cube_id: str, water: str = "ndwi", 
             delta_ndbi_changed_median=round(r["delta_ndbi_changed_median"], 3))))
     _result_path(rid).parent.mkdir(parents=True, exist_ok=True)
     _result_path(rid).write_text(json.dumps({**out.model_dump(mode="json"), "_cubes": [before_cube_id, after_cube_id],
-                                                 "_water": water, "_change": change}))
+                                                 "_water": water, "_change": change,
+                                                 **({} if snow is None else {"_snow": snow})}))
     return out
 
 
@@ -309,7 +315,8 @@ def render_evidence(result_id: str, title: str = "", cloud: str | None = None) -
         raise KeyError(f"unknown result_id {result_id!r}; call detect_change first")
     saved = json.loads(p.read_text())
     ds, wb, wa = _combined(*saved["_cubes"])
-    r = detect_change_timeseries(ds, wb, wa, water=saved.get("_water", "ndwi"), change=saved.get("_change", "rule"))
+    r = detect_change_timeseries(ds, wb, wa, water=saved.get("_water", "ndwi"), change=saved.get("_change", "rule"),
+                                 snow=saved.get("_snow"))
     path = _root() / "evidence" / f"{result_id}.png"
     _render(ds, r, wb, wa, path, title or f"result {result_id}", water=saved.get("_water", "ndwi"),
             change=saved.get("_change", "rule"), cloud=cloud or "scl")

@@ -17,13 +17,14 @@ Every learned component in this system had to beat the rule it replaces, under a
 - [12. An independent review, and three ideas tested](#12-an-independent-review-and-three-ideas-tested)
 - [13. Which images a fire question uses](#13-which-images-a-fire-question-uses)
 - [14. A second review: three fixes, a harder flood exam, and forest loss](#14-a-second-review-three-fixes-a-harder-flood-exam-and-forest-loss)
-- [15. Comparison with published Sen1Floods11 results](#15-comparison-with-published-sen1floods11-results)
-- [16. The agent benchmark](#16-the-agent-benchmark)
-- [17. Limits](#17-limits)
+- [15. Snow read as water, and a temperature check](#15-snow-read-as-water-and-a-temperature-check)
+- [16. Comparison with published Sen1Floods11 results](#16-comparison-with-published-sen1floods11-results)
+- [17. The agent benchmark](#17-the-agent-benchmark)
+- [18. Limits](#18-limits)
 
 ## 1. Principle: a model replaces a rule only if it wins
 
-1. **Test data fixed in advance.** No training, setting or threshold is chosen on them. Each test set decides one question; the one set used for a second question (the 2026 fires, sections 11 and 13) is named in the Limits (section 17).
+1. **Test data fixed in advance.** No training, setting or threshold is chosen on them. Each test set decides one question; the sets used for a second question (the 2026 fires, sections 11 and 13; exam v3's final part, sections 14 and 15) are named in the Limits (section 18).
 2. **One main number per step, chosen in advance.** For pixel maps: the IoU (intersection over union)
    of the class that matters, pooled over all test pixels: IoU = ΣTP / (ΣTP + ΣFP + ΣFN). For the answer
    path: accuracy of the final yes / no / cannot-tell answer.
@@ -726,7 +727,81 @@ fix above) and with the change rule. A measurement only: nothing was to be adopt
   it. A forest-loss threshold tuned on these tiles and tested on new ones, or a network trained on Hansen
   labels, is the next step.
 
-## 15. Comparison with published Sen1Floods11 results
+## 15. Snow read as water, and a temperature check
+
+Section 14 found that fresh snow is called a flood: the water network reads it as water, and snow that
+arrives between the two periods counts as new water. Two tests followed, each with its protocol written
+before any score.
+
+### A snow test (not adopted)
+
+**Physics.** Snow and water are both dark in short-wave infrared (B11, 1.6 µm) compared with green (B3), so
+the snow index NDSI = (B3 − B11)/(B3 + B11) is high for both. They differ in near infrared (B8): snow
+reflects strongly, clear water almost nothing. A pixel flagged as snow is set to "not seen", as a cloud is.
+
+**Candidates**, fixed in advance:
+- the snow test is either ESA's own scene class "snow or ice", or the snow test of Fmask (Zhu and Woodcock
+  2012) without its thermal part, which Sentinel-2 lacks: NDSI > 0.15, B8 > 0.11, B3 > 0.10;
+- when too little ground is left, the question either goes to radar as before, or is answered
+  "cannot tell (snow)", because wet snow absorbs radar and looks dark, like water.
+
+**Questions.** Exam v3, plus 33 new snow towns and mountain villages on two days each, in the month the
+lasting snow usually arrives (`eval/b13_snow_places.py`, written before any was measured). In this test and
+the next, "cannot tell" counts as not found and not as a false "yes", so a test that answers "cannot tell"
+to everything cannot look perfect.
+
+**Result.** The tuning part chose ESA's snow class with "cannot tell". On the final part it changed one answer:
+false floods at snow places 10 → 9 of 31, difference −0.032 [−0.100, +0.000]; the interval was required to
+lie below zero. **Not adopted.** The reason, found by looking at the pixels behind five false floods: at
+Tomsk, Aomori and Irkutsk almost the whole square turned to "water", bright in visible and near-infrared
+light (0.2 to 0.6) and dark in short-wave infrared, which is snow. ESA's class called it "thin cirrus"
+or "cloud shadow", almost never "snow". The Fmask test found it (10 → 5 false floods), but it also flags
+muddy flood water, which is bright in green and near infrared too: more than 5 % of the after water on 16
+of 29 flood chips, and two of 22 floods were lost.
+
+### The snow test only where the air was cold enough (adopted)
+
+**Physics.** Snow falls when the air near the ground is below about +1 to +2 °C. If no day in the month before
+an image was cold, bright pixels cannot be snow. So the Fmask test is applied only if
+**T_cold ≤ T0**, where T_cold is the lowest daily mean air temperature (2 m above the ground) from 30 days
+before the after period to its end. The temperatures come from Open-Meteo's free historical service, built on
+ECMWF's ERA5 reanalysis (a weather model held close to all observations) and corrected to the height of
+the place (`core/temperature.py`). An unknown temperature counts as cold, so a missing value never removes
+the test.
+
+**Candidates.** T0 = 0, +3 or +6 °C; radar or "cannot tell" when too little ground is left. A candidate's answer
+on an already measured question is exact without measuring again: the Fmask answer where T_cold ≤ T0,
+today's answer otherwise.
+
+**Tuning part:** the 296 questions of the snow test's tuning and final parts. The three thresholds tied
+(the three floods the Fmask test had lost were all in air above +19 °C); the tie rule took 0 °C, and
+"cannot tell" beat radar by two snow places.
+
+**Final part: new questions, measured once.**
+- 25 new snow towns, days in 2022 and 2024 (`eval/b14_snow_places.py`);
+- 105 squares from MMFlood's flood maps (Copernicus EMS activations of 2018-2021; 77 flooded, 28 dry),
+  chosen by fixed rules (`eval/b14_exam.py`). No network in the answer path was trained on MMFlood
+  (section 12). Many are winter and snowmelt floods in Scandinavia, the Baltic and central Europe, where the
+  air is cold and the test is active on real flood water.
+
+| final part | floods found (of 77) | false "yes", snow towns (of 50) | false "yes", dry squares (of 28) | cannot tell (of 155) |
+|---|---|---|---|---|
+| before | 48 | 26 | 4 | 2 |
+| Fmask test everywhere | 46 | 12 | 4 | 8 |
+| **Fmask test if T_cold ≤ 0 °C, else as before** | **48** | **11** | **4** | **23** |
+
+- False floods at snow towns: −0.300 [−0.440, −0.160] over 25 towns (bootstrap over towns). No flood lost,
+  no new false "yes", and no answer of the benchmark's flood questions changed. **Adopted.**
+- Without the temperature check the Fmask test would have lost 6 floods, all in air between +4.9 and
+  +18.9 °C (Spain, Ukraine, Moldova and Romania, Greece, Italy).
+- **What changed, honestly counted.** 24 answers of 155 changed: 15 false floods at snow towns became
+  "cannot tell (snow)" (12) or a right "no" (3); 7 cold snowmelt floods in Sweden, Finland and Norway went
+  from a wrong "no" to "cannot tell"; 2 dry squares from a right "no" to "cannot tell". So 22 wrong answers
+  are gone, but right answers rose by only one: the gain is in trust (fewer false alarms), not in skill.
+- Reported, not chosen: radar instead of "cannot tell" would have found 4 more of the cold floods, with one
+  more false flood at a snow town. The tuning part chose "cannot tell"; radar for cold floods is open.
+
+## 16. Comparison with published Sen1Floods11 results
 
 Here the setup is the published one: the data set's own images (radar: Earth Engine sigma naught;
 optical: Level-1C, 13 bands) and its official split (train 252, validation 89, test 90 tiles; Bolivia,
@@ -757,7 +832,7 @@ flood never seen, in the pipeline's own image formats), not from weak training. 
 optical gives the best water IoU of all (0.844). On Bolivia, the held-out country, the optical models
 keep their accuracy (0.79-0.81) while the radar models drop (0.49).
 
-## 16. The agent benchmark
+## 17. The agent benchmark
 
 `eval/benchmark.jsonl` (44 questions) and `eval/benchmark_v2.jsonl` (150): flood questions from
 Sen1Floods11 labels, construction and wildfire sites with verified dates, stable control sites, and
@@ -783,7 +858,7 @@ the first rules (water index, change rule, ESA's cloud classification). Since th
 sections 3-13. The model still checks the question, reads the place and time, and writes the reply. The
 earlier versions are kept for reproduction.
 
-## 17. Limits
+## 18. Limits
 
 - 10 flood events give wide intervals; the radar U-Net's gain is not significant (interval touches 0).
 - One seed per model in the optical comparison; three in the radar comparison.
@@ -816,8 +891,12 @@ earlier versions are kept for reproduction.
 - Both pixel-level fire test sets are mostly European (40 of 42 held-out fires, 42 of 44 new fires); only the
   benchmark's fires (10 of 13 outside Europe) test other regions. The new fires were mostly clear, so radar
   was not tested where optical images fail.
-- Floods: rice fields flooded by farmers (10 of 14) and first snow (5 of 12) are called floods (section 14).
+- Floods: rice fields flooded by farmers are still called floods (10 of 14, section 14). At snow places the
+  temperature check lowered false floods from 26 to 11 of 50 (section 15), mostly by answering "cannot tell";
+  7 cold snowmelt floods are now "cannot tell" instead of a wrong "no". ERA5's grid smooths valleys and
+  slopes, and its height correction is a fixed rate of cooling, not a measurement.
 - The fraction rule misses a small site in a large square: the Munich arena (0.42 km²) is "no" at the live
   page's 5 km square, "yes" at the benchmark's 2 km.
-- Exam v3's final part has now decided one question (the flood rule of section 14); its sealed part is
-  unused.
+- Exam v3's final part decided two questions (the flood rule of section 14 and the snow test of section 15)
+  and then served as tuning data for the temperature check, which was tested on new questions. The sealed
+  parts of both are unused.

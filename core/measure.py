@@ -30,6 +30,16 @@ SENTINEL2_FIRST_DATA = date(2015, 7, 1)  # Sentinel-2A sent its first images in 
 # on held-out flood events (water IoU 0.833 against 0.690) and on the exam's flood questions, so it
 # replaced the rule here. The other kinds of change are unchanged.
 FLOOD_WATER_DETECTOR = "unet"
+# Milestone B13 (docs/METHODS.md section 15): a snow test for floods. None = off (today's path); "scl" or
+# "fmask" = snow pixels count as not seen (core.models.baseline.snow_flags). With FLOOD_SNOW_STOP, a question
+# that had enough clear ground but too little once snow is removed answers "cannot tell (snow)", without radar:
+# wet snow absorbs radar and looks dark, like water.
+FLOOD_SNOW_TEST: str | None = "fmask"       # adopted in B14
+FLOOD_SNOW_STOP = True
+# Milestone B14 (docs/METHODS.md section 15): apply the snow test only if the air was cold enough for snow:
+# the lowest daily mean temperature from 30 days before the after period to its end at most this value (deg C;
+# core.temperature). None = no temperature check. Decided once per question, from its own (not widened) periods.
+FLOOD_SNOW_MAX_T: float | None = 0.0
 # Milestone B2 (18 November 2026): when clouds (or a lack of optical images) leave a flood question
 # without an answer, radar answers it. On the exam's 72 flood questions outside India this raised the
 # accuracy from 0.722 to 0.889 (+0.167, interval +0.031..+0.346). Radar water: TerraMind (core.models.water).
@@ -330,7 +340,16 @@ def measure_change(water: str | None = None, radar: str | None = "ALL", cloud: s
         out["change_detector"] = CHANGE_NAMES.get(change, change)
     if x.event_end is not None and x.event_end != x.event_date:
         x = x.model_copy(update={"event_date": x.event_date + (x.event_end - x.event_date) / 2})   # the middle day
-    first_periods = None
+    first_periods, last_c = None, None
+    snow = FLOOD_SNOW_TEST if x.kind == "flood" else None
+    if snow and FLOOD_SNOW_MAX_T is not None:
+        from core.temperature import snow_possible
+        (_, _), (fa0, fa1) = _periods(x, False)
+        possible, tc = snow_possible(x.lat, x.lon, fa0, min(fa1, date.today()), FLOOD_SNOW_MAX_T)
+        steps.append(f"snow test: coldest daily mean air temperature in the month before and during the after period "
+                     + (f"{tc:+.1f} °C" if tc is not None else "unknown")
+                     + (" -> snow possible, snow pixels set aside" if possible else " -> too warm for snow, no snow test"))
+        snow = snow if possible else None
     for wider in ((False, True) if may_widen else (False,)):
         (b0, b1), (a0, a1) = _periods(x, wider)
         today = date.today()
@@ -367,7 +386,8 @@ def measure_change(water: str | None = None, radar: str | None = "ALL", cloud: s
             out["reason"] = "no images exist for this place in at least one period (for example open sea)"
             break
 
-        c = tools.detect_change(b.cube_id, a.cube_id, water=water, change=change)
+        c = tools.detect_change(b.cube_id, a.cube_id, water=water, change=change, **({"snow": snow} if snow else {}))
+        last_c = c
         out["measurement"] = c.model_dump(mode="json", exclude={"result_id", "before_window", "after_window"})
         steps.append(f"pixel by pixel: {c.fraction_pixels_usable:.0%} of the ground was seen cloud-free at least "
                      f"twice before and at least once after (at least 50 % is needed)")
@@ -387,6 +407,12 @@ def measure_change(water: str | None = None, radar: str | None = "ALL", cloud: s
         if may_widen and not wider:
             steps.append("too few clear images -> one retry with wider periods")
     # Optical images could not tell. For floods, radar over the first (not widened) periods, as tested in B2.
+    if (x.kind == "flood" and snow and FLOOD_SNOW_STOP and last_c is not None and last_c.status != "ok"
+            and (last_c.fraction_pixels_usable_without_snow or 0) >= 0.5):
+        out["reason"] = (f"snow: {last_c.fraction_pixels_usable_without_snow:.0%} of the ground was seen clear, but only "
+                         f"{last_c.fraction_pixels_usable:.0%} once snow is set aside; snow hides water, and wet snow fools radar")
+        steps.append("snow covers too much of the ground -> cannot tell (radar not used: wet snow looks like water)")
+        return MeasureResult(**out)
     if x.kind == "flood" and radar and first_periods:
         bb = tools.Area(**area).bbox()
         radar_answer(out, steps, [bb.west, bb.south, bb.east, bb.north], first_periods, radar)

@@ -120,6 +120,27 @@ def _window(ds: xr.Dataset, d0: date, d1: date) -> xr.Dataset:
     return ds.isel(time=np.flatnonzero(sel))
 
 
+# Milestone B13: a snow test for floods (docs/METHODS.md section 15). Fresh snow is read as water by the water
+# network. Snow and water are both dark in short-wave infrared (B11) next to green (B3), so the snow index
+# NDSI = (B3 - B11) / (B3 + B11) is high for both; snow is also bright in near infrared (B8), water is not.
+# "scl": ESA's scene classification, class 11 (snow or ice). "fmask": the snow test of Fmask (Zhu and
+# Woodcock 2012) without its thermal part. Flagged pixels count as not seen, as clouds do. Off unless asked for.
+SNOW_TESTS = ("scl", "fmask")
+FMASK_SNOW = dict(ndsi=0.15, nir=0.11, green=0.10)
+
+
+def snow_flags(ds: xr.Dataset, test: str) -> np.ndarray:
+    """(time, y, x) True where the image shows snow by `test`."""
+    if test == "scl":
+        return ds["scl"].values == 11
+    if test == "fmask":
+        g, n, s = ds["green"].values, ds["nir"].values, ds["swir16"].values
+        with np.errstate(all="ignore"):
+            ndsi = (g - s) / (g + s)
+        return (ndsi > FMASK_SNOW["ndsi"]) & (n > FMASK_SNOW["nir"]) & (g > FMASK_SNOW["green"])
+    raise ValueError(f"unknown snow test {test!r}; choose from {SNOW_TESTS}")
+
+
 def detect_change_timeseries(
     ds: xr.Dataset,
     before: tuple[date, date],
@@ -132,6 +153,7 @@ def detect_change_timeseries(
     min_valid_pixels: float = 0.5,
     water: str = "ndwi",
     change: str = "rule",
+    snow: str | None = None,
 ) -> dict:
     """Compare two time windows of a masked cube.
 
@@ -152,6 +174,17 @@ def detect_change_timeseries(
     Returns a dict with status "ok" or "insufficient_data" (the abstention
     path), maps, and summary numbers an LLM can reason about.
     """
+    without_snow = None
+    if snow:
+        wb, wa = _window(ds, *before), _window(ds, *after)
+        nb = np.isfinite(wb["red"]).sum("time").values if wb.sizes["time"] else np.zeros(ds["red"].shape[1:])
+        na = np.isfinite(wa["red"]).sum("time").values if wa.sizes["time"] else np.zeros(ds["red"].shape[1:])
+        without_snow = float(((nb >= min_obs_before) & (na >= min_obs_after)).mean())
+        flags = snow_flags(ds, snow)
+        ds = ds.copy()
+        for k in ds.data_vars:
+            if ds[k].dims == ("time", "y", "x") and k not in ("scl", "cloud_class"):
+                ds[k] = ds[k].where(~flags)
     wb, wa = _window(ds, *before), _window(ds, *after)
     nb = np.isfinite(wb["red"]).sum("time").values if wb.sizes["time"] else np.zeros(ds["red"].shape[1:])
     na = np.isfinite(wa["red"]).sum("time").values if wa.sizes["time"] else np.zeros(ds["red"].shape[1:])
@@ -167,6 +200,7 @@ def detect_change_timeseries(
         # of the usable pixels, the share with only one cloud-free look in the after window (thin evidence)
         "fraction_one_look_after": float((na[usable] == 1).mean()) if usable.any() else 0.0,
         "min_obs_required": {"before": min_obs_before, "after": min_obs_after},
+        **({} if snow is None else {"snow_test": snow, "fraction_pixels_usable_without_snow": without_snow}),
     }
     if frac_usable < min_valid_pixels:
         return {"status": "insufficient_data", **summary,
